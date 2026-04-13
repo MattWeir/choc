@@ -76,6 +76,11 @@ public:
         /// If supported, this pops up a separate debug inspector window
         bool enableDebugInspector = false;
 
+        /// When serving resources via fetchResource, add COOP/COEP headers so the
+        /// page can become cross-origin isolated and use features such as
+        /// SharedArrayBuffer-backed worker startup paths.
+        bool enableCrossOriginIsolation = false;
+
         /// On OSX, setting this to true will allow the first click on a non-focused
         /// webview to be used as input, rather than the default behaviour, which is
         /// for the first click to give the webview focus but not trigger any action.
@@ -313,6 +318,13 @@ struct choc::ui::WebView::Pimpl
                         auto* headers = soup_message_headers_new (SOUP_MESSAGE_HEADERS_RESPONSE);
                         soup_message_headers_append (headers, "Cache-Control", "no-store");
                         soup_message_headers_append (headers, "Access-Control-Allow-Origin", "*");
+
+                        if (static_cast<Pimpl*> (context)->options.enableCrossOriginIsolation)
+                        {
+                            soup_message_headers_append (headers, "Cross-Origin-Embedder-Policy", "require-corp");
+                            soup_message_headers_append (headers, "Cross-Origin-Opener-Policy", "same-origin");
+                        }
+
                         webkit_uri_scheme_response_set_http_headers (response, headers); // response takes ownership of the headers
 
                         webkit_uri_scheme_request_finish_with_response (request, response);
@@ -739,11 +751,32 @@ private:
                 const auto& [bytes, mimeType] = *resource;
 
                 auto contentLength = std::to_string (bytes.size());
-                id headerKeys[]    = { getNSString ("Content-Length"), getNSString ("Content-Type"), getNSString ("Cache-Control"), getNSString ("Access-Control-Allow-Origin") };
-                id headerObjects[] = { getNSString (contentLength),    getNSString (mimeType),       getNSString ("no-store") ,     getNSString ("*") };
+                std::vector<id> headerKeys
+                {
+                    getNSString ("Content-Length"),
+                    getNSString ("Content-Type"),
+                    getNSString ("Cache-Control"),
+                    getNSString ("Access-Control-Allow-Origin")
+                };
+
+                std::vector<id> headerObjects
+                {
+                    getNSString (contentLength),
+                    getNSString (mimeType),
+                    getNSString ("no-store"),
+                    getNSString ("*")
+                };
+
+                if (options->enableCrossOriginIsolation)
+                {
+                    headerKeys.push_back (getNSString ("Cross-Origin-Embedder-Policy"));
+                    headerObjects.push_back (getNSString ("require-corp"));
+                    headerKeys.push_back (getNSString ("Cross-Origin-Opener-Policy"));
+                    headerObjects.push_back (getNSString ("same-origin"));
+                }
 
                 id headerFields = callClass<id> ("NSDictionary", "dictionaryWithObjects:forKeys:count:",
-                                                 headerObjects, headerKeys, sizeof (headerObjects) / sizeof (id));
+                                                 headerObjects.data(), headerKeys.data(), headerObjects.size());
 
                 call<void> (task, "didReceiveResponse:", makeResponse (200, headerFields));
 
@@ -1647,6 +1680,12 @@ private:
                 headers.emplace_back ("Content-Type: " + resource->mimeType);
                 headers.emplace_back ("Cache-Control: no-store");
                 headers.emplace_back ("Access-Control-Allow-Origin: *");
+
+                if (options.enableCrossOriginIsolation)
+                {
+                    headers.emplace_back ("Cross-Origin-Embedder-Policy: require-corp");
+                    headers.emplace_back ("Cross-Origin-Opener-Policy: same-origin");
+                }
 
                 if (! options.customUserAgent.empty())
                     headers.emplace_back ("User-Agent: " + options.customUserAgent);
