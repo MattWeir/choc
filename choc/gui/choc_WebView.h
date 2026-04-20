@@ -323,6 +323,7 @@ struct choc::ui::WebView::Pimpl
                         {
                             soup_message_headers_append (headers, "Cross-Origin-Embedder-Policy", "require-corp");
                             soup_message_headers_append (headers, "Cross-Origin-Opener-Policy", "same-origin");
+                            soup_message_headers_append (headers, "Cross-Origin-Resource-Policy", "same-origin");
                         }
 
                         webkit_uri_scheme_response_set_http_headers (response, headers); // response takes ownership of the headers
@@ -772,6 +773,8 @@ private:
                     headerKeys.push_back (getNSString ("Cross-Origin-Embedder-Policy"));
                     headerObjects.push_back (getNSString ("require-corp"));
                     headerKeys.push_back (getNSString ("Cross-Origin-Opener-Policy"));
+                    headerObjects.push_back (getNSString ("same-origin"));
+                    headerKeys.push_back (getNSString ("Cross-Origin-Resource-Policy"));
                     headerObjects.push_back (getNSString ("same-origin"));
                 }
 
@@ -1685,6 +1688,7 @@ private:
                 {
                     headers.emplace_back ("Cross-Origin-Embedder-Policy: require-corp");
                     headers.emplace_back ("Cross-Origin-Opener-Policy: same-origin");
+                    headers.emplace_back ("Cross-Origin-Resource-Policy: same-origin");
                 }
 
                 if (! options.customUserAgent.empty())
