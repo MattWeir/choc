@@ -194,6 +194,18 @@ public:
     /// Removes a previously-bound function.
     bool unbind (const std::string& functionName);
 
+	/// The string_view passed to the callback is only valid for the duration of
+	/// the callback. Copy it if it needs to outlive the callback.
+	/// Raw callbacks must not destroy this WebView or mutate rawBindings.
+	using RawCallbackFn = std::function<void( std::string_view )>;
+
+	/// Binds to a single fire-and-forget JS function that sends one string payload to C++.
+	/// No Promise, no JSON, no function name lookup, no return value.
+	bool bindRaw( RawCallbackFn&& function );
+
+	/// Removes a previously-bound raw function.
+	bool unbindRaw();
+
     /// Adds a script to run when the browser loads a page
     bool addInitScript (const std::string& script);
 
@@ -207,6 +219,15 @@ private:
 
     std::unordered_map<std::string, CallbackFn> bindings;
     void invokeBinding (const std::string&);
+
+	RawCallbackFn rawBinding;
+	bool rawBindingInitScriptAdded = false;
+
+	static constexpr std::string_view rawBindingPrefix = "__choc_raw__:";
+	static constexpr std::string_view rawBindingFunctionName = "__chocPostRaw";
+
+	void invokeRawBinding( std::string_view message );
+
     static std::string getURIScheme (const Options&);
     static std::string getURIHome (const Options&);
     struct DeletionChecker { bool deleted = false; };
@@ -1942,6 +1963,11 @@ inline bool WebView::bind (const std::string& functionName, CallbackFn&& fn)
     if (pimpl == nullptr)
         return false;
 
+	if( bindings.find( functionName ) != bindings.end() )
+	{
+		return false;
+	}
+
     static constexpr std::string_view scriptTemplate = R"((function() {
 const fnBinding = window._fnBindings = (window._fnBindings || { messageID: 1 });
 
@@ -1985,8 +2011,63 @@ inline bool WebView::unbind (const std::string& functionName)
     return false;
 }
 
+inline bool WebView::bindRaw( RawCallbackFn&& fn )
+{
+	if( pimpl == nullptr )
+		return false;
+
+	static constexpr std::string_view scriptTemplate = R"((function() {
+window["FUNCTION_NAME"] = function(message)
+{
+  if (typeof message !== "string")
+    message = (message == null ? "" : String(message));
+
+  INVOKE_BINDING("RAW_PREFIX" + message);
+};
+})())";
+
+	auto script = choc::text::replace( scriptTemplate,
+		"FUNCTION_NAME", std::string( rawBindingFunctionName ),
+		"INVOKE_BINDING", Pimpl::postMessageFn,
+		"RAW_PREFIX", std::string( rawBindingPrefix ) );
+
+	if( !rawBindingInitScriptAdded )
+	{
+		if( !addInitScript( script ) )
+			return false;
+
+		rawBindingInitScriptAdded = true;
+	}
+
+	if( !evaluateJavascript( script ) )
+		return false;
+
+	rawBinding = std::move( fn );
+	return true;
+}
+
+inline bool WebView::unbindRaw()
+{
+	if( !rawBinding )
+		return false;
+
+	rawBinding = {};
+
+	evaluateJavascript( "delete window[\"" + std::string( rawBindingFunctionName ) + "\"];" );
+	return true;
+}
+
+
 inline void WebView::invokeBinding (const std::string& msg)
 {
+	if( msg.rfind( rawBindingPrefix, 0 ) == 0 )
+	{
+		invokeRawBinding( msg );
+		return;
+	}
+
+	//------------------------------------------------------------------------------
+
     try
     {
         auto json = choc::json::parse (msg);
@@ -2018,6 +2099,29 @@ inline void WebView::invokeBinding (const std::string& msg)
     }
     catch (const std::exception&)
     {}
+}
+
+inline void WebView::invokeRawBinding( std::string_view message )
+{
+	if( message.rfind( rawBindingPrefix, 0 ) != 0 )
+		return;
+
+	if( !rawBinding )
+		return;
+
+	message.remove_prefix( rawBindingPrefix.size() );
+
+	try
+	{
+		// Note: payload is only valid for the duration of this call.
+		rawBinding( message );
+	}
+	catch( const std::exception& )
+	{
+	}
+	catch( ... )
+	{
+	}
 }
 
 inline std::string WebView::getURIHome (const Options& options)
