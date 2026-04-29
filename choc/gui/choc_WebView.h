@@ -142,6 +142,10 @@ public:
         /// otherwise wouldn't work by default. This lets you turn that off if you
         /// need to.
         bool enableDefaultClipboardKeyShortcutsInSafari = true;
+
+		/// Disable drag-drop on the Webview. 
+		/// This is useful if you want to handle drag-drop in your app and don't want the webview to interfere with that by trying to handle drops itself.
+		bool disableDragDrop = false;
     };
 
     /// Creates a WebView with default options.
@@ -1325,6 +1329,34 @@ ICoreWebView2Controller2 : public ICoreWebView2Controller
 
 };
 
+enum COREWEBVIEW2_BOUNDS_MODE
+{
+	COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS = 0,
+	COREWEBVIEW2_BOUNDS_MODE_USE_RASTERIZATION_SCALE = 1
+};
+
+MIDL_INTERFACE( "f9614724-5d2b-41dc-aef7-73d62b51543b" )
+ICoreWebView2Controller3 : public ICoreWebView2Controller2
+{
+	virtual HRESULT STDMETHODCALLTYPE get_RasterizationScale( double* ) = 0;
+	virtual HRESULT STDMETHODCALLTYPE put_RasterizationScale( double ) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_ShouldDetectMonitorScaleChanges( BOOL* ) = 0;
+	virtual HRESULT STDMETHODCALLTYPE put_ShouldDetectMonitorScaleChanges( BOOL ) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_BoundsMode( COREWEBVIEW2_BOUNDS_MODE* ) = 0;
+	virtual HRESULT STDMETHODCALLTYPE put_BoundsMode( COREWEBVIEW2_BOUNDS_MODE ) = 0;
+
+	static IID getIID() { return { 0xf9614724, 0x5d2b, 0x41dc, { 0xae, 0xf7, 0x73, 0xd6, 0x2b, 0x51, 0x54, 0x3b } }; }
+};
+
+MIDL_INTERFACE( "97d418d5-a426-4e49-a151-e1a10f327d9e" )
+ICoreWebView2Controller4 : public ICoreWebView2Controller3
+{
+	virtual HRESULT STDMETHODCALLTYPE get_AllowExternalDrop( BOOL* ) = 0;
+	virtual HRESULT STDMETHODCALLTYPE put_AllowExternalDrop( BOOL ) = 0;
+
+	static IID getIID() { return { 0x97d418d5, 0xa426, 0x4e49, { 0xa1, 0x51, 0xe1, 0xa1, 0x0f, 0x32, 0x7d, 0x9e } }; }
+};
+
 STDAPI CreateCoreWebView2EnvironmentWithOptions(PCWSTR, PCWSTR, void*, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
 
 MIDL_INTERFACE("0702fc30-f43b-47bb-ab52-a42cb552ad9f")
@@ -1518,6 +1550,17 @@ private:
 
         coreWebViewController = controller;
         coreWebView = view;
+
+		COMPtr<ICoreWebView2Controller4> controller4;
+
+		if( options.disableDragDrop )
+		{
+			if( controller->QueryInterface( ICoreWebView2Controller4::getIID(), (void**)controller4.getAddress() ) == S_OK
+				&& controller4 != nullptr )
+			{
+				controller4->put_AllowExternalDrop( FALSE );
+			}
+		}
 
         if (options.transparentBackground)
         {
